@@ -4,15 +4,5 @@
 
 ## 关键点位
 
-`index.txt` 每行一个指数：`名字 最大支撑点位 获取点位的API`。蛋卷 API 取 `data.current`，雪球页面解析 `div.stock-current strong`。
-指数点位保存到 Supabase 的 `index_levels` 表，建表 SQL：
-
-```sql
-create table index_levels (
-  name text primary key,
-  current_price numeric,
-  support_price numeric,
-  distance numeric,
-  updated_at timestamptz default now()
-);
-```
+指数名字、最大支撑点位、获取点位的 API 保存在 Supabase 的 index_levels 表(name、support_price、api_url)，当前点位每次实时获取，不保存。
+蛋卷 API 取 data.current，雪球页面解析 div.stock-current strong。

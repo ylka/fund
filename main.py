@@ -130,26 +130,19 @@ def get_fund_value(fund_code):
     return None
 
 
-INDEX_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "index.txt")
 # 支撑位距离条的满刻度：高于支撑位 50% 时条拉满
 INDEX_BAR_MAX_PCT = 50.0
 
 
-def load_index_config(path=INDEX_FILE):
-    """读取 index.txt，每行：指数名字 最大支撑点位 获取点位的 API"""
-    items = []
-    if not os.path.exists(path):
-        return items
-    with open(path, encoding="utf-8") as f:
-        for line in f:
-            parts = line.split()
-            if len(parts) < 3 or line.lstrip().startswith("#"):
-                continue
-            try:
-                items.append({"name": parts[0], "support": float(parts[1]), "url": parts[2]})
-            except ValueError:
-                print(f"index.txt 行格式错误: {line.strip()}")
-    return items
+def load_index_config():
+    """从 Supabase index_levels 表读取：指数名字、最大支撑点位、获取点位的 API"""
+    try:
+        rows = supabase.table("index_levels").select("name, support_price, api_url").execute().data
+    except Exception as e:
+        print(f"读取 index_levels 失败: {e}")
+        return []
+    return [{"name": r["name"], "support": float(r["support_price"]), "url": r["api_url"]}
+            for r in rows if r.get("support_price") and r.get("api_url")]
 
 
 def get_index_current(url):
@@ -184,24 +177,6 @@ def get_index_levels():
             "distance": (current / cfg["support"] - 1) * 100,
         })
     return sorted(results, key=lambda x: x["distance"])
-
-
-def save_index_levels(levels):
-    """按指数名 upsert 到 Supabase 的 index_levels 表(建表 SQL 见 README)"""
-    if not levels:
-        return
-    rows = [{
-        "name": i["name"],
-        "current_price": round(i["current"], 4),
-        "support_price": i["support"],
-        "distance": round(i["distance"], 4),
-        "updated_at": "now()",
-    } for i in levels]
-    try:
-        supabase.table("index_levels").upsert(rows, on_conflict="name").execute()
-        print(f"指数点位已保存 {len(rows)} 条")
-    except Exception as e:
-        print(f"保存指数点位到 Supabase 失败: {e}")
 
 
 def build_index_html(levels):
@@ -516,7 +491,6 @@ else:
 
         # 关键点位：指数当前点位 vs 最大支撑位
         index_levels = get_index_levels()
-        save_index_levels(index_levels)
         index_html = build_index_html(index_levels)
         if index_html:
             email_contents.append(index_html)
