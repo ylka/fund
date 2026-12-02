@@ -1,8 +1,7 @@
 name: Fund Update
 
 on:
-  schedule:
-    - cron: '0 17 * * 1-5'  # 周一到周五 UTC 17点 即 北京时间 周二到周六 凌晨一点
+  # 定时任务已迁移到 GitLab CI (原 cron: '0 17 * * 1-5')
   workflow_dispatch:
 
 # permissions:
