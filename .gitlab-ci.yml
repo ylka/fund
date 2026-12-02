@@ -1,7 +1,9 @@
 fund-update:
   # 镜像已预装 requirements.txt 依赖, 由 Dockerfile 构建
   # 依赖变更后需重新构建并推送此镜像
-  image: canton.iot-greenworks.cn:18087/glb/cicd/fund:py3.12
+  image: 
+    name: canton.iot-greenworks.cn:18087/glb/cicd/fund:py3.12
+    pull_policy: [if-not-present]
   rules:
     # 定时任务(在 GitLab: Build > Pipeline schedules 中配置) 和手动触发
     - if: $CI_PIPELINE_SOURCE == "schedule"
