@@ -1,16 +1,11 @@
 fund-update:
-  image: python:3.12-slim
+  # 镜像已预装 requirements.txt 依赖, 由 Dockerfile 构建
+  # 依赖变更后需重新构建并推送此镜像
+  image: canton.iot-greenworks.cn:18087/glb/cicd/fund:py3.12
   rules:
     # 定时任务(在 GitLab: Build > Pipeline schedules 中配置) 和手动触发
     - if: $CI_PIPELINE_SOURCE == "schedule"
     - if: $CI_PIPELINE_SOURCE == "web"
-  cache:
-    paths:
-      - .cache/pip
-  variables:
-    PIP_CACHE_DIR: "$CI_PROJECT_DIR/.cache/pip"
-  before_script:
-    - pip install -r requirements.txt
   script:
     # EMAIL_PASSWORD, SUPABASE_URL, SUPABASE_KEY, RECEIVER_EMAIL, SENDER_EMAIL
     # 在 Settings > CI/CD > Variables 中配置
