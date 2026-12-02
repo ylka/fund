@@ -130,6 +130,126 @@ def get_fund_value(fund_code):
     return None
 
 
+INDEX_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "index.txt")
+# 支撑位距离条的满刻度：高于支撑位 50% 时条拉满
+INDEX_BAR_MAX_PCT = 50.0
+
+
+def load_index_config(path=INDEX_FILE):
+    """读取 index.txt，每行：指数名字 最大支撑点位 获取点位的 API"""
+    items = []
+    if not os.path.exists(path):
+        return items
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            parts = line.split()
+            if len(parts) < 3 or line.lstrip().startswith("#"):
+                continue
+            try:
+                items.append({"name": parts[0], "support": float(parts[1]), "url": parts[2]})
+            except ValueError:
+                print(f"index.txt 行格式错误: {line.strip()}")
+    return items
+
+
+def get_index_current(url):
+    """获取指数当前点位。蛋卷返回 JSON(data.current)，雪球页面返回 HTML(div.stock-current strong)"""
+    headers = {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+        'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8',
+    }
+    try:
+        response = requests.get(url, headers=headers, timeout=10)
+        response.raise_for_status()
+        if "xueqiu.com" in url:
+            tag = BeautifulSoup(response.text, "html.parser").select_one("div.stock-current strong")
+            return float(tag.get_text(strip=True).replace(",", "")) if tag else None
+        return float(response.json()["data"]["current"])
+    except (requests.RequestException, ValueError, KeyError, TypeError) as e:
+        print(f"获取指数点位失败 {url}: {e}")
+        return None
+
+
+def get_index_levels():
+    """返回每个指数的名字、当前点位、支撑位、距离支撑位的百分比，按距离从近到远排序"""
+    results = []
+    for cfg in load_index_config():
+        current = get_index_current(cfg["url"])
+        if current is None:
+            continue
+        results.append({
+            "name": cfg["name"],
+            "current": current,
+            "support": cfg["support"],
+            "distance": (current / cfg["support"] - 1) * 100,
+        })
+    return sorted(results, key=lambda x: x["distance"])
+
+
+def save_index_levels(levels):
+    """按指数名 upsert 到 Supabase 的 index_levels 表(建表 SQL 见 README)"""
+    if not levels:
+        return
+    rows = [{
+        "name": i["name"],
+        "current_price": round(i["current"], 4),
+        "support_price": i["support"],
+        "distance": round(i["distance"], 4),
+        "updated_at": "now()",
+    } for i in levels]
+    try:
+        supabase.table("index_levels").upsert(rows, on_conflict="name").execute()
+        print(f"指数点位已保存 {len(rows)} 条")
+    except Exception as e:
+        print(f"保存指数点位到 Supabase 失败: {e}")
+
+
+def build_index_html(levels):
+    """关键点位卡片：条的长度 = 当前点位高于支撑位的幅度(0~50%)，越短越接近支撑位"""
+    if not levels:
+        return ""
+    rows = ""
+    for item in levels:
+        d = item["distance"]
+        if d < 0:
+            color, label = "#e74c3c", f"跌破 {abs(d):.1f}%"
+            fill = 0
+        else:
+            color = "#27ae60" if d <= 10 else ("#f39c12" if d <= 25 else "#95a5a6")
+            label = f"+{d:.1f}%"
+            fill = min(d / INDEX_BAR_MAX_PCT, 1) * 100
+        # 邮件客户端不支持 flex/position，用嵌套表格的单元格宽度画条
+        fill_cell = (f'<td width="{fill:.0f}%" style="background:{color};height:10px;line-height:10px;font-size:0;">&nbsp;</td>'
+                     if fill > 0 else "")
+        rest = 100 - fill
+        rest_cell = (f'<td width="{rest:.0f}%" style="height:10px;line-height:10px;font-size:0;">&nbsp;</td>'
+                     if rest > 0 else "")
+        rows += f"""
+        <tr>
+          <td style="padding:6px 4px 0 4px;">
+            <table style="width:100%;border-collapse:collapse;font-size:14px;"><tr>
+              <td style="text-align:left;"><b>{item["name"]}</b></td>
+              <td style="text-align:right;color:#666;">{item["current"]:.2f} / 支撑 {item["support"]:g}</td>
+              <td style="text-align:right;width:70px;color:{color};font-weight:bold;">{label}</td>
+            </tr></table>
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:2px 4px 6px 4px;border-bottom:1px solid #eee;">
+            <table style="width:100%;border-collapse:collapse;background:#ecf0f1;"><tr>{fill_cell}{rest_cell}</tr></table>
+          </td>
+        </tr>"""
+
+    return f"""
+    <div style="margin-bottom:24px;">
+      <h2 style="color:#2c3e50;padding-bottom:8px;">关键点位</h2>
+      <table style="border-collapse:collapse;width:100%;font-family:Arial,sans-serif;">
+        {rows}
+      </table>
+      <p style="color:#999;font-size:12px;margin:4px 0 0 0;">条越短越接近最大支撑位；满格 = 高于支撑位 {INDEX_BAR_MAX_PCT:.0f}% 以上。绿 ≤10%，橙 ≤25%，灰 &gt;25%，红 = 已跌破。</p>
+    </div>"""
+
+
 def update_supabase_prices(datas):
     """更新 Supabase funds 表中的 current_price、yield_rate、profit，按 code 匹配"""
     # 先查出表中所有记录，用于计算收益
@@ -393,6 +513,13 @@ else:
     </div>"""
 
         email_contents.append(report_html)
+
+        # 关键点位：指数当前点位 vs 最大支撑位
+        index_levels = get_index_levels()
+        save_index_levels(index_levels)
+        index_html = build_index_html(index_levels)
+        if index_html:
+            email_contents.append(index_html)
 
         # 计算回撤并生成邮件内容
         drawdown_results = update_peak_and_get_drawdown(TRACKED_CODES, code_to_price)

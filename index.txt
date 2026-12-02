@@ -1,0 +1,6 @@
+创业板R 2100 https://danjuanfunds.com/djapi/fundx/base/index/detail?symbol=SZ399006
+沪深300 3230 https://danjuanfunds.com/djapi/fundx/base/index/detail?symbol=SH000300
+A500 3900 https://www.xueqiu.com/S/CSI000510
+中证500 4800 https://danjuanfunds.com/djapi/fundx/base/index/detail?symbol=SH000905
+红利100低波 10050 https://danjuanfunds.com/djapi/fundx/base/index/detail?symbol=CSI930955
+中证医疗 6000 https://danjuanfunds.com/djapi/fundx/base/index/detail?symbol=SZ399989
